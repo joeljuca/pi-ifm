@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { IFM_PROVIDER_ID } from "../src/constants.ts";
 import ifmExtension, { makeIfmCleaner } from "../src/extension.ts";
@@ -37,6 +40,30 @@ function context(overrides: Record<string, unknown> = {}) {
 	};
 	return { ctx, notifications };
 }
+
+// Tests must never read the developer's real config or let the startup warm-up
+// reach the network: with no IFM key in the env, the warm-up gate cannot open.
+const ISOLATED_ENV = ["PI_CODING_AGENT_DIR", "IFM_API_KEY", "IFM_API_TOKEN", "IFM_BASE_URL", "PI_OFFLINE"] as const;
+const savedEnv = new Map<string, string | undefined>();
+let configDir: string;
+
+beforeEach(() => {
+	for (const name of ISOLATED_ENV) {
+		savedEnv.set(name, process.env[name]);
+		delete process.env[name];
+	}
+	configDir = mkdtempSync(join(tmpdir(), "ifm-test-"));
+	process.env.PI_CODING_AGENT_DIR = configDir;
+});
+
+afterEach(() => {
+	rmSync(configDir, { recursive: true, force: true });
+	for (const [name, value] of savedEnv) {
+		if (value === undefined) delete process.env[name];
+		else process.env[name] = value;
+	}
+	savedEnv.clear();
+});
 
 describe("ifm extension", () => {
 	test("registers the ifm provider and commands", () => {
